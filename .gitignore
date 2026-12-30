@@ -2,3 +2,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 *.log
+bench/results/*.csv
+bench/results/*.jsonl

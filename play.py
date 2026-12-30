@@ -23,6 +23,7 @@ from ai import (
 )
 from ai.client import ChatClient
 from engine import Event, GameEngine, GameResult, Phase, Player, PlayerView, Role, make_player_ids
+from memory import DEFAULT_MEMORY_MODE, MEMORY_MODES, MemoryManager
 
 
 def choose_human_seat(player_ids: tuple[str, ...], seed: int) -> str:
@@ -134,6 +135,8 @@ def run_game(
     all_ai: bool,
     temperature: float = DEFAULT_TEMPERATURE,
     recent_chat_limit: int = DEFAULT_RECENT_CHAT_LIMIT,
+    memory_mode: str = DEFAULT_MEMORY_MODE,
+    memory_manager: MemoryManager | None = None,
     log_path: Path | None = None,
     input_fn: Callable[[str], str] = input,
     output: TextIO = sys.stdout,
@@ -142,6 +145,11 @@ def run_game(
     player_ids = make_player_ids(player_count)
     personalities = assign_personalities(player_ids, seed)
     human_id = None if all_ai else choose_human_seat(player_ids, seed)
+
+    owns_manager = memory_manager is None
+    manager = memory_manager or MemoryManager(
+        memory_mode, recent_chat_limit=recent_chat_limit
+    )
 
     stats = CheckStats()
     logger = JsonlTurnLogger(log_path) if log_path is not None else None
@@ -160,6 +168,7 @@ def run_game(
                 logger=logger,
                 temperature=temperature,
                 recent_chat_limit=recent_chat_limit,
+                memory_manager=manager,
             )
 
     human_died_announced = False
@@ -185,7 +194,8 @@ def run_game(
     engine = GameEngine(player_count, seed, players=players, on_event=on_event)
 
     print(
-        f"The Last Vote | Players: {player_count} | Seed: {seed} | Model: {client.model}",
+        f"The Last Vote | Players: {player_count} | Seed: {seed} | "
+        f"Model: {client.model} | Memory: {manager.mode}",
         file=output,
         flush=True,
     )
@@ -206,32 +216,57 @@ def run_game(
         print("Mode: all-AI (only public events shown until game end).", file=output, flush=True)
     print(file=output, flush=True)
 
-    result = engine.run()
+    try:
+        result = engine.run()
 
-    print("\n=== Post-game Reveal ===", file=output, flush=True)
-    for pid in player_ids:
-        label = " (human)" if pid == human_id else f" ({personalities[pid].name})"
-        print(f"  {pid}: {result.roles[pid].value}{label}", file=output, flush=True)
+        # Sync every AI player's tracker from their own final visible view so
+        # dead players and final-day votes aren't left stale in the reveal.
+        for pid in player_ids:
+            if pid != human_id:
+                final_view = engine.build_view(pid, result.days_played, Phase.DAY)
+                manager.suspicion_tracker.sync_from_view(final_view)
 
-    median_s = stats.median_reply_seconds
-    median_label = f"{median_s:.2f}s" if median_s is not None else "N/A"
-    print(
-        f"\nResult: {result.winner} | Days: {result.days_played} | "
-        f"Living: {', '.join(result.living_players) or 'none'}",
-        file=output,
-        flush=True,
-    )
-    print(
-        f"AI checks: retries={stats.total_retries}, fallbacks={stats.total_fallbacks}, "
-        f"self_id_kept={stats.speech_self_id_kept}, "
-        f"bad_evidence_kept={stats.vote_bad_evidence_kept}, "
-        f"median_reply={median_label}",
-        file=output,
-        flush=True,
-    )
-    if log_path is not None:
-        print(f"Raw log (gitignored): {log_path}", file=output, flush=True)
-    return (result, stats)
+        print("\n=== Post-game Reveal ===", file=output, flush=True)
+        suspicion_snapshot = manager.suspicion_tracker.all_scores_snapshot()
+        for pid in player_ids:
+            label = " (human)" if pid == human_id else f" ({personalities[pid].name})"
+            print(f"  {pid}: {result.roles[pid].value}{label}", file=output, flush=True)
+            if pid != human_id and pid in suspicion_snapshot:
+                scores = ", ".join(
+                    f"{other}={score}"
+                    for other, score in sorted(suspicion_snapshot[pid].items())
+                )
+                print(f"    final suspicion: {scores}", file=output, flush=True)
+
+        median_s = stats.median_reply_seconds
+        median_label = f"{median_s:.2f}s" if median_s is not None else "N/A"
+        retrieved_hits = (
+            manager.semantic_memory.total_retrieved_hits
+            if manager.semantic_memory is not None
+            else 0
+        )
+        print(
+            f"\nResult: {result.winner} | Days: {result.days_played} | "
+            f"Living: {', '.join(result.living_players) or 'none'}",
+            file=output,
+            flush=True,
+        )
+        print(
+            f"AI checks: memory={manager.mode}, retrieved_hits={retrieved_hits}, "
+            f"retries={stats.total_retries}, fallbacks={stats.total_fallbacks}, "
+            f"teammate_retries={stats.vote_teammate_retry}, "
+            f"self_id_kept={stats.speech_self_id_kept}, "
+            f"bad_evidence_kept={stats.vote_bad_evidence_kept}, "
+            f"median_reply={median_label}",
+            file=output,
+            flush=True,
+        )
+        if log_path is not None:
+            print(f"Raw log (gitignored): {log_path}", file=output, flush=True)
+        return (result, stats)
+    finally:
+        if owns_manager:
+            manager.close()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -268,6 +303,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"Recent chat messages included in prompts (default: {DEFAULT_RECENT_CHAT_LIMIT}).",
     )
     parser.add_argument(
+        "--memory",
+        type=str,
+        choices=MEMORY_MODES,
+        default=DEFAULT_MEMORY_MODE,
+        help=f"Memory mode: recent, full, or hybrid (default: {DEFAULT_MEMORY_MODE}).",
+    )
+    parser.add_argument(
         "--all-ai",
         action="store_true",
         help="Run an automated game with all AI players.",
@@ -285,7 +327,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_path = Path("logs") / f"{timestamp}_p{args.players}_s{args.seed}.jsonl"
+    log_path = (
+        Path("logs") / f"{timestamp}_p{args.players}_s{args.seed}_{args.memory}.jsonl"
+    )
+    manager = MemoryManager(
+        args.memory,
+        use_chroma=(args.memory == "hybrid"),
+        recent_chat_limit=args.recent_chat,
+    )
     try:
         run_game(
             player_count=args.players,
@@ -294,11 +343,15 @@ def main(argv: list[str] | None = None) -> int:
             all_ai=args.all_ai,
             temperature=args.temperature,
             recent_chat_limit=args.recent_chat,
+            memory_mode=args.memory,
+            memory_manager=manager,
             log_path=log_path,
         )
     except (KeyboardInterrupt, EOFError):
         print("\nGame interrupted.", file=sys.stderr)
         return 130
+    finally:
+        manager.close()
     return 0
 
 

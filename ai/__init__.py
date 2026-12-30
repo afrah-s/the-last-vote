@@ -15,7 +15,9 @@ from .player import (
     AIPlayer,
     CheckStats,
     JsonlTurnLogger,
+    MAX_SPEECH_ATTEMPTS,
     REPEAT_SIMILARITY_THRESHOLD,
+    choose_fallback_speech,
     claims_other_player_identity,
     derive_call_seed,
     event_involves_target,
@@ -25,6 +27,7 @@ from .player import (
     validate_vote_reply,
 )
 from .prompts import (
+    AI_FALLBACK_SPEECH_LINES,
     BuiltPrompt,
     DEFAULT_RECENT_CHAT_LIMIT,
     NIGHT_JSON_SCHEMA,
@@ -40,6 +43,7 @@ from .prompts import (
 
 __all__ = [
     "AIPlayer",
+    "AI_FALLBACK_SPEECH_LINES",
     "BuiltPrompt",
     "ChatClient",
     "ChatResponse",
@@ -50,6 +54,7 @@ __all__ = [
     "DEFAULT_RECENT_CHAT_LIMIT",
     "DEFAULT_TEMPERATURE",
     "JsonlTurnLogger",
+    "MAX_SPEECH_ATTEMPTS",
     "NIGHT_JSON_SCHEMA",
     "OllamaClient",
     "PASS_TURN_TEXT",
@@ -64,6 +69,7 @@ __all__ = [
     "build_speech_prompt",
     "build_vote_prompt",
     "check_ollama_model_ready",
+    "choose_fallback_speech",
     "claims_other_player_identity",
     "compute_legal_targets",
     "derive_call_seed",

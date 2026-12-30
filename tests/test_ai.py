@@ -11,8 +11,10 @@ import pytest
 
 from ai import (
     AIPlayer,
+    AI_FALLBACK_SPEECH_LINES,
     CheckStats,
     JsonlTurnLogger,
+    MAX_SPEECH_ATTEMPTS,
     PASS_TURN_TEXT,
     PERSONALITIES,
     UNTRUSTED_END,
@@ -21,6 +23,7 @@ from ai import (
     build_night_prompt,
     build_speech_prompt,
     build_vote_prompt,
+    choose_fallback_speech,
     claims_other_player_identity,
     derive_call_seed,
     has_third_person_self_reference,
@@ -329,20 +332,26 @@ def test_speech_retries_and_fallbacks(tmp_path: Path) -> None:
     assert stats.speech_passed == 0
     assert client.calls[0]["seed"] != client.calls[1]["seed"]
 
-    # Cut off twice -> pass turn
+    # Cut off across all attempts -> natural fallback line, temperature bumps on retries
     stats = CheckStats()
     client = FakeClient(
         [
             ChatResponse(content="Half a sent", done_reason="length", eval_count=150),
             ChatResponse(content="Still cut", done_reason="length", eval_count=150),
+            ChatResponse(content="Also cut", done_reason="length", eval_count=150),
         ]
     )
     player = AIPlayer(player_id="P3", game_seed=1, personality=personality, client=client, stats=stats)
-    assert player.speak(_make_sample_view()) == PASS_TURN_TEXT
-    assert stats.speech_cutoff == 2
+    fb = player.speak(_make_sample_view())
+    assert MAX_SPEECH_ATTEMPTS == 3
+    assert fb in AI_FALLBACK_SPEECH_LINES
+    assert fb != PASS_TURN_TEXT
+    assert stats.speech_cutoff == 3
+    assert stats.speech_retries == 2
     assert stats.speech_passed == 1
+    assert [c["temperature"] for c in client.calls] == [0.7, 0.95, 1.15]
 
-    # Repeats another player's recent speech twice -> pass turn
+    # Repeats another player's recent speech on all attempts -> natural fallback line
     other_view = _make_sample_view(
         events=(
             Event(1, 1, Phase.DAY, "P2", "speak", None, "We need clear reasoning before voting.", None),
@@ -353,12 +362,22 @@ def test_speech_retries_and_fallbacks(tmp_path: Path) -> None:
         [
             ChatResponse(content="We need clear reasoning before voting!", done_reason="stop"),
             ChatResponse(content="We need clear reasoning before voting.", done_reason="stop"),
+            ChatResponse(content="We need clear reasoning before voting?", done_reason="stop"),
         ]
     )
     player = AIPlayer(player_id="P3", game_seed=1, personality=personality, client=client, stats=stats)
-    assert player.speak(other_view) == PASS_TURN_TEXT
-    assert stats.speech_repeat == 2
+    fb_repeat = player.speak(other_view)
+    assert fb_repeat in AI_FALLBACK_SPEECH_LINES
+    assert fb_repeat != PASS_TURN_TEXT
+    assert stats.speech_repeat == 3
+    assert stats.speech_retries == 2
     assert stats.speech_passed == 1
+    assert "question a different living player" in client.calls[1]["user"]
+    assert "Still too similar" in client.calls[2]["user"]
+
+    # Fallback selection avoids lines already used in prior speeches.
+    used_all_but_one = list(AI_FALLBACK_SPEECH_LINES[:-1])
+    assert choose_fallback_speech(used_all_but_one, call_seed=0) == AI_FALLBACK_SPEECH_LINES[-1]
 
     # Impersonation: P4 says "I am P3" -> retry once (without quoting bad reply);
     # fixed on retry -> accepted.
@@ -377,38 +396,42 @@ def test_speech_retries_and_fallbacks(tmp_path: Path) -> None:
     assert "I distrust P1" not in client.calls[1]["user"]
     assert "claimed to be another player" in client.calls[1]["user"]
 
-    # Impersonation twice -> pass the turn.
+    # Impersonation on all attempts -> natural fallback line.
     stats = CheckStats()
     client = FakeClient(
         [
             ChatResponse(content="I am P3 and I want answers.", done_reason="stop"),
             ChatResponse(content="I'm P2, listen to me.", done_reason="stop"),
+            ChatResponse(content="I am P1, follow my lead.", done_reason="stop"),
         ]
     )
     player = AIPlayer(player_id="P4", game_seed=1, personality=personality, client=client, stats=stats)
-    assert player.speak(_make_sample_view(player_id="P4")) == PASS_TURN_TEXT
-    assert stats.speech_impersonation == 2
+    fb_imp = player.speak(_make_sample_view(player_id="P4"))
+    assert fb_imp in AI_FALLBACK_SPEECH_LINES
+    assert stats.speech_impersonation == 3
     assert stats.speech_passed == 1
 
-    # Self-ID slip twice (non-repeating) -> keep and flag
+    # Self-ID slip on all attempts (non-repeating) -> keep and flag
     stats = CheckStats()
     client = FakeClient(
         [
             ChatResponse(content="I want to hear from P3 and P1.", done_reason="stop"),
             ChatResponse(content="P3 thinks P2 spoke too quickly.", done_reason="stop"),
+            ChatResponse(content="P3 is waiting for P4 to explain their vote.", done_reason="stop"),
         ]
     )
     player = AIPlayer(player_id="P3", game_seed=1, personality=personality, client=client, stats=stats)
-    assert player.speak(_make_sample_view()) == "P3 thinks P2 spoke too quickly."
-    assert stats.speech_self_id_slip == 2
+    assert player.speak(_make_sample_view()) == "P3 is waiting for P4 to explain their vote."
+    assert stats.speech_self_id_slip == 3
     assert stats.speech_self_id_kept == 1
     assert stats.speech_passed == 0
 
-    # Self-ID slip AND repeats on retry -> pass turn
+    # Self-ID slip AND repeats on final attempt -> natural fallback line
     stats = CheckStats()
     client = FakeClient(
         [
             ChatResponse(content="P3 is watching P1 closely.", done_reason="stop"),
+            ChatResponse(content="P3 wonders why P4 is quiet.", done_reason="stop"),
             ChatResponse(content="We need clear reasoning before voting, says P3.", done_reason="stop"),
         ]
     )
@@ -418,8 +441,9 @@ def test_speech_retries_and_fallbacks(tmp_path: Path) -> None:
         )
     )
     player = AIPlayer(player_id="P3", game_seed=1, personality=personality, client=client, stats=stats)
-    assert player.speak(other_view) == PASS_TURN_TEXT
-    assert stats.speech_self_id_slip == 2
+    fb_combo = player.speak(other_view)
+    assert fb_combo in AI_FALLBACK_SPEECH_LINES
+    assert stats.speech_self_id_slip == 3
     assert stats.speech_repeat == 1
     assert stats.speech_self_id_kept == 0
     assert stats.speech_passed == 1
@@ -576,3 +600,59 @@ def test_human_mode_live_output_hides_other_private_events() -> None:
         Event(5, 1, Phase.NIGHT, "engine", "detective_result", "P1", "not_mafia", (human_id,)),
         human_id,
     )
+
+
+def test_mafia_prompt_grounding_and_teammate_vote_retry() -> None:
+    personality = assign_personalities(("P3",), seed=1)["P3"]
+    mafia_view = _make_sample_view(
+        player_id="P3",
+        role=Role.MAFIA,
+        living=("P1", "P3", "P4", "P6"),
+        teammates=("P6",),
+        day=2,
+        events=(
+            Event(1, 1, Phase.NIGHT, "P6", "mafia_target", "P2", "", ("P3", "P6")),
+            Event(2, 1, Phase.NIGHT, "engine", "mafia_kill", "P2", "P2 died.", None),
+        ),
+    )
+    day1_view = _make_sample_view(player_id="P1", day=1)
+    p_day1 = build_speech_prompt(day1_view, personality)
+    assert "no backstory, plot, or clues" in p_day1.system
+    assert "No votes or deaths yet" in p_day1.user
+
+    p_speak = build_speech_prompt(mafia_view, personality)
+    assert "same team as P6" in p_speak.system
+    assert "do NOT accuse your teammate (P6)" in p_speak.user
+    assert "about a named living player (P1, P4)" in p_speak.user
+
+    p_vote = build_vote_prompt(mafia_view, personality)
+    assert "P6 is on YOUR mafia team" in p_vote.user
+    assert "not evidence against your teammate" in p_vote.user
+    assert "P1, P4" in p_vote.user
+
+    # Voting for living teammate P6 retries once and accepts non-mafia target P1.
+    stats = CheckStats()
+    client = FakeClient(
+        [
+            ChatResponse(content='{"target":"P6","reason":"P6 targeted P2.","evidence":1}'),
+            ChatResponse(content='{"target":"P1","reason":"P1 is not on our team.","evidence":null}'),
+        ]
+    )
+    player = AIPlayer(player_id="P3", game_seed=1, personality=personality, client=client, stats=stats)
+    assert player.vote(mafia_view) == "P1"
+    assert stats.vote_teammate_retry == 1
+    assert stats.vote_retries == 1
+    assert "on your mafia team" in client.calls[1]["user"]
+
+    # If model still insists on teammate on attempt 1, engine-legal vote is allowed.
+    stats = CheckStats()
+    client = FakeClient(
+        [
+            ChatResponse(content='{"target":"P6","reason":"Bussing.","evidence":null}'),
+            ChatResponse(content='{"target":"P6","reason":"Still bussing.","evidence":null}'),
+        ]
+    )
+    player = AIPlayer(player_id="P3", game_seed=1, personality=personality, client=client, stats=stats)
+    assert player.vote(mafia_view) == "P6"
+    assert stats.vote_teammate_retry == 1
+    assert stats.vote_engine_fallback == 0

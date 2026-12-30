@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import random
 
 from .models import (
@@ -32,6 +32,7 @@ class GameEngine:
         seed: int,
         players: Mapping[str, Player] | None = None,
         max_days: int = DEFAULT_MAX_DAYS,
+        on_event: Callable[[Event], None] | None = None,
     ) -> None:
         self._player_ids = make_player_ids(player_count)
         if isinstance(max_days, bool) or not isinstance(max_days, int) or max_days < 1:
@@ -64,6 +65,7 @@ class GameEngine:
         self._events: list[Event] = []
         self._next_event_id = 1
         self._finished = False
+        self._on_event = on_event
 
     @property
     def player_ids(self) -> tuple[str, ...]:
@@ -203,6 +205,8 @@ class GameEngine:
         )
         self._next_event_id += 1
         self._events.append(event)
+        if self._on_event is not None:
+            self._on_event(event)
         return event
 
     def _record_illegal(

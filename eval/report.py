@@ -203,6 +203,34 @@ def render_report(
         "",
         "## 2. Replay reasonable-vote rate (situation-averaged; 95% bootstrap CI over situations)",
         "",
+        "Note: `reasonable_vote` scores **target selection only** (not evidence validation / full move acceptance).",
+    ])
+    has_ev = any(rm[m].get("vote_evidence_checked_calls", 0) > 0 for m in MEMORY_MODES)
+    if has_ev:
+        ev_parts: list[str] = []
+        for mode in MEMORY_MODES:
+            d = rm[mode]
+            checked = d.get("vote_evidence_checked_calls", 0)
+            if checked <= 0:
+                ev_parts.append(f"`{mode}`: N/A")
+                continue
+            invalid = d.get("vote_invalid_evidence_calls", 0)
+            r_checked = d.get("vote_reasonable_evidence_checked_calls", 0)
+            r_invalid = d.get("vote_reasonable_invalid_evidence_calls", 0)
+            ev_parts.append(
+                f"`{mode}`: {invalid}/{checked} invalid ({r_invalid}/{r_checked} scored reasonable)"
+            )
+        lines.append(
+            "Evidence-valid check from saved CSV (JSON-valid votes only; malformed JSON stays under Illegal/unreadable): "
+            + "; ".join(ev_parts)
+            + "."
+        )
+    else:
+        lines.append(
+            "Evidence-valid check: `evidence_valid` was not logged in this replay CSV."
+        )
+    lines.extend([
+        "",
         "| Mode | Raw calls | Scored situations | Mean rate | 95% CI | Illegal/unreadable | Prompt leaks |",
         "| --- | ---: | ---: | ---: | --- | ---: | ---: |",
     ])

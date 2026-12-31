@@ -6,6 +6,7 @@ import argparse
 import csv
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import random
 import time
@@ -182,14 +183,137 @@ class _RecordingLogger:
         )
 
 
-def _read_finished_keys(games_csv: Path) -> set[tuple[str, int]]:
+_RESUME_MATCH_KEYS: tuple[str, ...] = (
+    "git_commit",
+    "model",
+    "think",
+    "stream",
+    "temperature",
+    "max_speech_attempts",
+    "speech_retry_temp_step",
+    "max_speech_retry_temp",
+    "repeat_similarity_threshold",
+    "num_ctx",
+    "num_predict",
+    "recent_chat_limit",
+    "hybrid_top_k",
+    "include_suspicion",
+    "player_count",
+    "modes",
+    "game_seeds",
+    "baseline_players_mode",
+    "use_chroma",
+)
+
+
+def _read_finished_rows(games_csv: Path) -> dict[tuple[str, int], dict[str, str]]:
     if not games_csv.exists():
-        return set()
-    done: set[tuple[str, int]] = set()
+        return {}
+    done: dict[tuple[str, int], dict[str, str]] = {}
     with games_csv.open("r", newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
-            done.add((str(row["memory_mode"]), int(row["seed"])))
+            done[(str(row["memory_mode"]), int(row["seed"]))] = row
     return done
+
+
+def _validate_resume_state(
+    *,
+    meta_path: Path,
+    games_csv: Path,
+    turns_csv: Path,
+    expected_meta: dict[str, Any],
+) -> set[tuple[str, int]]:
+    """Validate existing metadata and reconcile `games.csv` with `game_turns.csv`."""
+    has_csv = (
+        (games_csv.exists() and games_csv.stat().st_size > 0)
+        or (turns_csv.exists() and turns_csv.stat().st_size > 0)
+    )
+    if not meta_path.exists():
+        if has_csv:
+            raise ValueError(
+                "Cannot resume: existing CSV results found without games_metadata.json."
+            )
+        return set()
+
+    existing_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    mismatches: list[str] = []
+    for key in _RESUME_MATCH_KEYS:
+        if existing_meta.get(key) != expected_meta.get(key):
+            mismatches.append(
+                f"{key}: existing={existing_meta.get(key)!r} != current={expected_meta.get(key)!r}"
+            )
+    if mismatches:
+        raise ValueError(
+            "Cannot resume: existing games_metadata.json does not match current settings: "
+            + "; ".join(mismatches)
+        )
+
+    finished_rows = _read_finished_rows(games_csv)
+    finished = set(finished_rows.keys())
+    if not turns_csv.exists() or turns_csv.stat().st_size == 0:
+        if finished:
+            raise ValueError(
+                f"Cannot resume: completed game(s) missing turn records: {sorted(finished)}"
+            )
+        return finished
+
+    with turns_csv.open("r", newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        existing_turns = list(reader)
+        fieldnames = list(reader.fieldnames or GAME_TURN_CSV_COLUMNS)
+
+    turn_keys = {(str(r["memory_mode"]), int(r["seed"])) for r in existing_turns}
+    missing_turns = sorted(finished - turn_keys)
+    if missing_turns:
+        raise ValueError(
+            f"Cannot resume: completed game(s) missing turn records: {missing_turns}"
+        )
+
+    actual_exp_counts: dict[tuple[str, int], int] = {}
+    for r in existing_turns:
+        if str(r.get("is_experimental", "")).lower() == "true":
+            key = (str(r["memory_mode"]), int(r["seed"]))
+            actual_exp_counts[key] = actual_exp_counts.get(key, 0) + 1
+    bad_exp_calls: list[tuple[str, int, str]] = []
+    incomplete_turns: list[tuple[str, int, int, int]] = []
+    for key in sorted(finished):
+        raw_exp = str(finished_rows[key].get("exp_calls", "")).strip()
+        try:
+            expected_exp = int(raw_exp)
+        except ValueError:
+            bad_exp_calls.append((key[0], key[1], raw_exp))
+            continue
+        if expected_exp < 0:
+            bad_exp_calls.append((key[0], key[1], raw_exp))
+            continue
+        actual_exp = actual_exp_counts.get(key, 0)
+        if actual_exp != expected_exp:
+            incomplete_turns.append((key[0], key[1], actual_exp, expected_exp))
+    if bad_exp_calls:
+        raise ValueError(
+            "Cannot resume: completed game(s) have missing or invalid exp_calls: "
+            f"{bad_exp_calls}"
+        )
+    if incomplete_turns:
+        raise ValueError(
+            "Cannot resume: completed game(s) have incomplete experimental turn records: "
+            f"{incomplete_turns}"
+        )
+
+    kept_turns = [
+        r for r in existing_turns if (str(r["memory_mode"]), int(r["seed"])) in finished
+    ]
+    if len(kept_turns) != len(existing_turns):
+        tmp_path = turns_csv.with_suffix(".csv.tmp")
+        with tmp_path.open("w", newline="", encoding="utf-8") as tfh:
+            writer = csv.DictWriter(tfh, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(kept_turns)
+            tfh.flush()
+            os.fsync(tfh.fileno())
+        os.replace(tmp_path, turns_csv)
+
+    return finished
 
 
 def _team_won(role: Role, winner: str) -> bool:
@@ -241,9 +365,19 @@ def run_eval_games(
         "baseline_players_mode": "recent",
         "use_chroma": use_chroma,
     }
-    meta_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    if resume:
+        finished = _validate_resume_state(
+            meta_path=meta_path,
+            games_csv=games_csv,
+            turns_csv=turns_csv,
+            expected_meta=metadata,
+        )
+        if not meta_path.exists():
+            meta_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    else:
+        meta_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        finished = set()
 
-    finished = _read_finished_keys(games_csv) if resume else set()
     games_exists = resume and games_csv.exists() and games_csv.stat().st_size > 0
     turns_exists = resume and turns_csv.exists() and turns_csv.stat().st_size > 0
 
@@ -370,13 +504,17 @@ def run_eval_games(
                     "exp_mafia_teammate_votes": exp_mafia_mate_votes,
                     "exp_mafia_vote_opportunities": exp_mafia_vote_opps,
                 }
+                # Persist and fsync all turn rows BEFORE committing the game row
+                # so `games.csv` acts as the completion marker on resume.
                 for trow in logger.records:
                     twriter.writerow(trow)
                     new_turns.append(trow)
+                tfh.flush()
+                os.fsync(tfh.fileno())
                 gwriter.writerow(game_row)
                 new_games.append(game_row)
                 gfh.flush()
-                tfh.flush()
+                os.fsync(gfh.fileno())
                 finished.add((mode, seed))
                 ran_in_mode += 1
                 print(

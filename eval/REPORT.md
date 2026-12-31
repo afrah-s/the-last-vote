@@ -81,6 +81,8 @@ recall hybrid |################----| 80.8%
 
 ## 2. Replay reasonable-vote rate (situation-averaged; 95% bootstrap CI over situations)
 
+Note: `reasonable_vote` scores **target selection only** (not evidence validation / full move acceptance). In the saved `full` replay replies reconstructed against `build_vote_prompt`, **`24/130`** votes had invalid evidence, including **`4/33`** scored reasonable votes. (`task05_main/replay_turns.csv` predates the `evidence_valid` column; future runs log `evidence_valid` per vote and `eval/report.py` summarizes it automatically.)
+
 | Mode | Raw calls | Scored situations | Mean rate | 95% CI | Illegal/unreadable | Prompt leaks |
 | --- | ---: | ---: | ---: | --- | ---: | ---: |
 | `recent` | 12/60 | 12 | 20.0% | [0.0%, 41.7%] | 10 | 0 |
@@ -184,7 +186,10 @@ Fallback lines are counted separately and never counted as model speech.
 ## 6. Known limitations of the saved situation set
 
 - **Repeated filler speeches:** Intermediate turns in the scripted situations reuse a small pool of 12 neutral filler lines. That reduces phrasing diversity compared to live model games and may affect Chroma semantic ranking in `hybrid` mode.
-- **Shared-game recipes (not fully independent):** Several situations reuse the same `GameEngine` seed (5p s1: S01, S12, S20; 7p s2: S05, S08, S14; 7p s10: S06, S25; 7p s38: S13, S17, S26). Treat the 26 situations as correlated scenario probes rather than 26 fully independent games.
+- **Shared-game recipes (not fully independent):** Several situations reuse the same `GameEngine` seed (5p s1: S01, S12, S20; 7p s2: S05, S08, S14; 7p s10: S06, S25; 7p s38: S13, S17, S26). Treat the 26 situations as correlated scenario probes rather than 26 fully independent games. Resampling the `19` distinct `(player_count, game_seed)` clusters (`10,000` bootstrap resamples, `seed=202605`) for `hybrid - recent` recall gives:
+  - **Situation-weighted cluster bootstrap** (preserving the headline `+40.0%` mean): **`+40.0%` (95% CI `[20.0%, 58.0%]`)**.
+  - **Equal-cluster-weighted bootstrap** (each of the `19` clusters weighted equally, changing the weighting): **`+31.8%` (95% CI `[14.2%, 50.7%]`)**.
+  Both show wider uncertainty than the unclustered `[22.3%, 58.5%]` interval, while remaining positive.
 - **Real-length histories only:** Synthetic 43-speech overflow cases were excluded, so `full` mode rarely hits the 4096-token limit under reachable 5p/7p histories (max 20 speeches).
 
 ## AI-assisted speech review
@@ -192,7 +197,8 @@ Fallback lines are counted separately and never counted as model speech.
 > **Disclosure:** This first-pass review of `eval/review_sample.md` was **marked by AI, not by a human**. Marks were verified against `eval/results/task05_main/game_turns.csv` and then counted using the gitignored `review_key.md`. **Note:** rerunning `python -m eval.report` would overwrite this section.
 
 ### Distinct-text summary
-- Total sampled model speeches: **`88`** (`30` `recent`, `30` `full`, `28` `hybrid`; fallback lines excluded).
+- Total sampled model speeches: **`88`** (`30` `recent`, `30` `full`, `28` `hybrid`; fallback lines excluded — `hybrid` only produced `28` non-fallback experimental-seat speeches across the 20 games).
+- Per-sample annotations (without mode names, joinable against gitignored `review_key.md`): [review_annotations_ai.json](review_annotations_ai.json).
 - Distinct texts: **`51`** (`0` unassigned, `0` conflicts; **`22`** texts repeat identically across modes).
 - Invented content (e.g., town council, sheriff, weather, chapel, forest, alibi, scream, murder scene): **`42/51`** distinct texts. *(One borderline mark: Sample `32` uses vague `"what they hid"` without a named prop.)*
 - Needed game log to judge: **`9/51`** distinct texts.

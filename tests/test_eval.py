@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 from typing import Any
@@ -301,8 +302,167 @@ def test_seed_list_matches_8v_6m_6d_and_resume_skips_finished_games(tmp_path: Pa
     assert games3 == []
     assert client3.calls == []
 
+    # Resuming with incompatible settings (e.g. different temperature or model) must fail
+    # WITHOUT overwriting games_metadata.json.
+    meta_before = (tmp_path / "games_metadata.json").read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="does not match current settings"):
+        run_eval_games(
+            client=_FakeEvalClient(),
+            game_entries=subset,
+            modes=("recent", "hybrid"),
+            out_dir=tmp_path,
+            resume=True,
+            temperature=0.3,
+            use_chroma=False,
+            poll_gpu=False,
+        )
+    assert (tmp_path / "games_metadata.json").read_text(encoding="utf-8") == meta_before
 
-def test_metrics_situation_averaging_fallbacks_and_blind_review() -> None:
+    # Resuming when CSV exists without metadata must fail.
+    no_meta_dir = tmp_path / "no_meta"
+    no_meta_dir.mkdir()
+    (no_meta_dir / "games.csv").write_text("memory_mode,seed\nrecent,100\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="without games_metadata.json"):
+        run_eval_games(
+            client=_FakeEvalClient(),
+            game_entries=subset,
+            modes=("recent", "hybrid"),
+            out_dir=no_meta_dir,
+            resume=True,
+            use_chroma=False,
+            poll_gpu=False,
+        )
+
+    # Orphan turn rows for an unfinished game are cleanly stripped on resume before re-running.
+    orphan_dir = tmp_path / "orphan"
+    run_eval_games(
+        client=_FakeEvalClient(),
+        game_entries=subset,
+        modes=("recent",),
+        out_dir=orphan_dir,
+        resume=False,
+        limit_per_mode=1,
+        use_chroma=False,
+        poll_gpu=False,
+    )
+    turns_file = orphan_dir / "game_turns.csv"
+    orphan_line = turns_file.read_text(encoding="utf-8").splitlines()[1].replace(
+        f",{subset[0]['seed']},", f",{subset[1]['seed']},"
+    )
+    with turns_file.open("a", encoding="utf-8") as fh:
+        fh.write(orphan_line + "\n")
+    run_eval_games(
+        client=_FakeEvalClient(),
+        game_entries=subset,
+        modes=("recent",),
+        out_dir=orphan_dir,
+        resume=True,
+        limit_per_mode=None,
+        use_chroma=False,
+        poll_gpu=False,
+    )
+    final_turns = turns_file.read_text(encoding="utf-8").splitlines()
+    # Header + real rows for both seeds (orphan duplicate was stripped before re-running seed 1).
+    assert not any(line == orphan_line for line in final_turns)
+
+    # Completed game missing turn records must raise ValueError on resume.
+    corrupt_dir = tmp_path / "corrupt"
+    run_eval_games(
+        client=_FakeEvalClient(),
+        game_entries=subset,
+        modes=("recent",),
+        out_dir=corrupt_dir,
+        resume=False,
+        limit_per_mode=1,
+        use_chroma=False,
+        poll_gpu=False,
+    )
+    corrupt_turns = corrupt_dir / "game_turns.csv"
+    header = corrupt_turns.read_text(encoding="utf-8").splitlines()[0]
+    corrupt_turns.write_text(header + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing turn records"):
+        run_eval_games(
+            client=_FakeEvalClient(),
+            game_entries=subset,
+            modes=("recent",),
+            out_dir=corrupt_dir,
+            resume=True,
+            use_chroma=False,
+            poll_gpu=False,
+        )
+
+    # Completed game with only part of its experimental turn records must fail resume.
+    partial_dir = tmp_path / "partial"
+    run_eval_games(
+        client=_FakeEvalClient(),
+        game_entries=subset,
+        modes=("recent",),
+        out_dir=partial_dir,
+        resume=False,
+        limit_per_mode=1,
+        use_chroma=False,
+        poll_gpu=False,
+    )
+    partial_turns = partial_dir / "game_turns.csv"
+    with partial_turns.open("r", newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        partial_fields = list(reader.fieldnames or [])
+        all_rows = list(reader)
+    drop_idx = next(
+        i for i, row in enumerate(all_rows) if row["is_experimental"].lower() == "true"
+    )
+    del all_rows[drop_idx]
+    assert all_rows
+    with partial_turns.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=partial_fields)
+        writer.writeheader()
+        writer.writerows(all_rows)
+    with pytest.raises(ValueError, match="incomplete experimental turn records"):
+        run_eval_games(
+            client=_FakeEvalClient(),
+            game_entries=subset,
+            modes=("recent",),
+            out_dir=partial_dir,
+            resume=True,
+            use_chroma=False,
+            poll_gpu=False,
+        )
+
+    # Blank exp_calls in games.csv must fail resume instead of bypassing validation.
+    blank_exp_dir = tmp_path / "blank_exp"
+    run_eval_games(
+        client=_FakeEvalClient(),
+        game_entries=subset,
+        modes=("recent",),
+        out_dir=blank_exp_dir,
+        resume=False,
+        limit_per_mode=1,
+        use_chroma=False,
+        poll_gpu=False,
+    )
+    blank_games = blank_exp_dir / "games.csv"
+    with blank_games.open("r", newline="", encoding="utf-8") as fh:
+        g_reader = csv.DictReader(fh)
+        g_fields = list(g_reader.fieldnames or [])
+        g_rows = list(g_reader)
+    g_rows[0]["exp_calls"] = ""
+    with blank_games.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=g_fields)
+        writer.writeheader()
+        writer.writerows(g_rows)
+    with pytest.raises(ValueError, match="missing or invalid exp_calls"):
+        run_eval_games(
+            client=_FakeEvalClient(),
+            game_entries=subset,
+            modes=("recent",),
+            out_dir=blank_exp_dir,
+            resume=True,
+            use_chroma=False,
+            poll_gpu=False,
+        )
+
+
+def test_metrics_situation_averaging_fallbacks_and_blind_review(tmp_path: Path) -> None:
     # S1: recent=0/2, hybrid=2/2; S2: recent=2/2, hybrid=2/2 -> mean recent=0.5, hybrid=1.0, diff=0.5.
     replay_rows = [
         {"memory_mode": "recent", "situation_id": "S1", "action": "recall", "older_than_recent": "true", "correct": "false", "vote_scored": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "100", "reply_seconds": "1.0", "retrieved_after_trim": "0", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
@@ -380,20 +540,63 @@ def test_metrics_situation_averaging_fallbacks_and_blind_review() -> None:
     assert "**Token and reply-time cost:**" in report_md
     assert "record commit `85735bf`" in report_md
     assert "qwen3:1.7b` and version 1 rules" in report_md
+    assert "not logged in this replay CSV" in report_md
 
-    # Verify post-hoc split and hit-conditioned recall/vote summaries on fixed input.
+    # Verify post-hoc split, hit-conditioned summaries, and evidence_valid aggregation.
     split_rows = [
-        {"memory_mode": "hybrid", "situation_id": "S02", "action": "vote", "older_than_recent": "false", "all_needed_in_prompt": "true", "vote_scored": "true", "reasonable_vote": "true", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "500", "reply_seconds": "1.0", "retrieved_after_trim": "0", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
-        {"memory_mode": "hybrid", "situation_id": "S17", "action": "vote", "older_than_recent": "true", "all_needed_in_prompt": "true", "vote_scored": "true", "reasonable_vote": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "600", "reply_seconds": "1.2", "retrieved_after_trim": "1", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
+        {"memory_mode": "hybrid", "situation_id": "S02", "action": "vote", "older_than_recent": "false", "all_needed_in_prompt": "true", "vote_scored": "true", "reasonable_vote": "true", "evidence_valid": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "500", "reply_seconds": "1.0", "retrieved_after_trim": "0", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
+        {"memory_mode": "hybrid", "situation_id": "S03", "action": "vote", "older_than_recent": "false", "all_needed_in_prompt": "true", "vote_scored": "true", "reasonable_vote": "true", "evidence_valid": "true", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "510", "reply_seconds": "1.0", "retrieved_after_trim": "0", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
+        {"memory_mode": "hybrid", "situation_id": "S17", "action": "vote", "older_than_recent": "true", "all_needed_in_prompt": "true", "vote_scored": "true", "reasonable_vote": "false", "illegal_or_unreadable": "false", "evidence_valid": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "600", "reply_seconds": "1.2", "retrieved_after_trim": "1", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
         {"memory_mode": "hybrid", "situation_id": "S11", "action": "recall", "older_than_recent": "true", "all_needed_in_prompt": "false", "correct": "false", "vote_scored": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "600", "reply_seconds": "1.2", "retrieved_after_trim": "1", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
         {"memory_mode": "hybrid", "situation_id": "S17", "action": "recall", "older_than_recent": "true", "all_needed_in_prompt": "true", "correct": "true", "vote_scored": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "600", "reply_seconds": "1.2", "retrieved_after_trim": "1", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
     ]
     split_sum = summarize_replay_turns(split_rows, older_chat_vote_ids={"S17"})
     hm = split_sum["by_mode"]["hybrid"]
     assert hm["recall_when_hit"]["ok_calls"] == 1 and hm["recall_when_hit"]["calls"] == 1
-    assert hm["vote_when_hit"]["ok_calls"] == 1 and hm["vote_when_hit"]["calls"] == 2
-    assert hm["detective_check_votes"]["ok_calls"] == 1 and hm["detective_check_votes"]["situations"] == 1
+    assert hm["vote_when_hit"]["ok_calls"] == 2 and hm["vote_when_hit"]["calls"] == 3
+    assert hm["detective_check_votes"]["ok_calls"] == 2 and hm["detective_check_votes"]["situations"] == 2
     assert hm["older_chat_votes"]["ok_calls"] == 0 and hm["older_chat_votes"]["situations"] == 1
+    assert hm["vote_evidence_checked_calls"] == 3
+    assert hm["vote_invalid_evidence_calls"] == 2
+    assert hm["vote_reasonable_evidence_checked_calls"] == 2
+    assert hm["vote_reasonable_invalid_evidence_calls"] == 1
+    ev_report_md = render_report(split_sum, gs, {"include_suspicion": False})
+    assert "Evidence-valid check from saved CSV (JSON-valid votes only; malformed JSON stays under Illegal/unreadable):" in ev_report_md
+    assert "`hybrid`: 2/3 invalid (1/2 scored reasonable)" in ev_report_md
+
+    # Malformed JSON vote replies leave evidence_valid blank so they are not miscounted.
+    class _BadJsonClient:
+        model = "fake-eval"
+        num_ctx = 4096
+        num_predict = 150
+
+        def chat(self, **kwargs: Any) -> ChatResponse:
+            schema_props = (kwargs.get("json_schema") or {}).get("properties", {})
+            content = "not valid json {" if "target" in schema_props else '{"answer": "P1"}'
+            return ChatResponse(
+                content=content,
+                prompt_eval_count=100,
+                eval_count=10,
+                elapsed_seconds=0.1,
+            )
+
+    bad_rows, _ = run_replay(
+        client=_BadJsonClient(),
+        situations=load_situations()[:1],
+        replay_seeds=[11],
+        modes=("recent",),
+        out_dir=tmp_path / "bad_json",
+        use_chroma=False,
+        poll_gpu=False,
+    )
+    bad_vote = next(r for r in bad_rows if r["action"] == "vote")
+    assert bad_vote["raw_reply"] == "not valid json {"
+    assert bad_vote["illegal_or_unreadable"] is True
+    assert bad_vote["evidence_valid"] == ""
+    bad_sum = summarize_replay_turns(bad_rows)
+    assert bad_sum["by_mode"]["recent"]["illegal_or_unreadable"] == 1
+    assert bad_sum["by_mode"]["recent"]["vote_evidence_checked_calls"] == 0
+    assert bad_sum["by_mode"]["recent"]["vote_invalid_evidence_calls"] == 0
 
     # Verify needed_events_in_prompt distinguishes present vs missing speech events.
     s11 = next(s for s in load_situations() if s.id == "S11")

@@ -395,6 +395,24 @@ def summarize_replay_turns(
         retries = sum(1 for r in mrows if str(r.get("is_retry")).lower() == "true")
         prompt_leaks = sum(1 for r in mrows if str(r.get("prompt_leak")).strip() not in {"", "none"})
 
+        ev_checked_rows = [
+            r for r in vote_rows if str(r.get("evidence_valid", "")).strip() != ""
+        ]
+        vote_evidence_checked_calls = len(ev_checked_rows)
+        vote_invalid_evidence_calls = sum(
+            1 for r in ev_checked_rows if str(r["evidence_valid"]).lower() != "true"
+        )
+        ev_reasonable_rows = [
+            r
+            for r in ev_checked_rows
+            if str(r.get("vote_scored")).lower() == "true"
+            and str(r.get("reasonable_vote")).lower() == "true"
+        ]
+        vote_reasonable_evidence_checked_calls = len(ev_reasonable_rows)
+        vote_reasonable_invalid_evidence_calls = sum(
+            1 for r in ev_reasonable_rows if str(r["evidence_valid"]).lower() != "true"
+        )
+
         rec_hit_sits: dict[str, list[float]] = defaultdict(list)
         vote_hit_sits: dict[str, list[float]] = defaultdict(list)
         for r in recall_rows:
@@ -465,6 +483,10 @@ def summarize_replay_turns(
             "older_chat_votes": older_chat_votes,
             "vote_scored_calls": len(vote_scored),
             "vote_reasonable_calls": vote_ok_calls,
+            "vote_evidence_checked_calls": vote_evidence_checked_calls,
+            "vote_invalid_evidence_calls": vote_invalid_evidence_calls,
+            "vote_reasonable_evidence_checked_calls": vote_reasonable_evidence_checked_calls,
+            "vote_reasonable_invalid_evidence_calls": vote_reasonable_invalid_evidence_calls,
             "vote_situations": len(v_vals),
             "vote_mean": v_mean,
             "vote_ci": v_ci,

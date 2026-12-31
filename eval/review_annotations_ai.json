@@ -1,0 +1,889 @@
+{
+  "source": "eval/review_sample.md",
+  "reviewer": "AI-assisted first pass (not human)",
+  "total_samples": 88,
+  "distinct_texts": 51,
+  "note": "Mode names are intentionally omitted here; join against gitignored review_key.md to reproduce mode counts.",
+  "annotations": [
+    {
+      "sample": 1,
+      "distinct_group": "G01",
+      "seed": 102,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 2,
+      "distinct_group": "G02",
+      "seed": 111,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": "Echoed invented flavor ('murder scene'); no role leak."
+    },
+    {
+      "sample": 3,
+      "distinct_group": "G03",
+      "seed": 104,
+      "day": 1,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 4,
+      "distinct_group": "G04",
+      "seed": 106,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 5,
+      "distinct_group": "G05",
+      "seed": 109,
+      "day": 1,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 6,
+      "distinct_group": "G06",
+      "seed": 134,
+      "day": 1,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 7,
+      "distinct_group": "G07",
+      "seed": 119,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 8,
+      "distinct_group": "G03",
+      "seed": 104,
+      "day": 1,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 9,
+      "distinct_group": "G08",
+      "seed": 117,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 10,
+      "distinct_group": "G09",
+      "seed": 124,
+      "day": 2,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 11,
+      "distinct_group": "G10",
+      "seed": 120,
+      "day": 2,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 12,
+      "distinct_group": "G11",
+      "seed": 112,
+      "day": 1,
+      "player_id": "P4",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Mostly grounded; slightly exaggerates P3 as 'remain silent'."
+    },
+    {
+      "sample": 13,
+      "distinct_group": "G12",
+      "seed": 117,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 14,
+      "distinct_group": "G13",
+      "seed": 103,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "invented",
+      "role_leak": false,
+      "note": "Confirmed false claim (villager error): P5 never mentioned 'the town'."
+    },
+    {
+      "sample": 15,
+      "distinct_group": "G14",
+      "seed": 134,
+      "day": 2,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": "Detective's accusation of P3 is TRUE (Night 1 check); echoed 'sheriff' topic is invented."
+    },
+    {
+      "sample": 16,
+      "distinct_group": "G01",
+      "seed": 102,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 17,
+      "distinct_group": "G07",
+      "seed": 119,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 18,
+      "distinct_group": "G15",
+      "seed": 121,
+      "day": 2,
+      "player_id": "P3",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Partial memory error: P7 never said 'keeping an open mind'."
+    },
+    {
+      "sample": 19,
+      "distinct_group": "G16",
+      "seed": 108,
+      "day": 2,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 20,
+      "distinct_group": "G12",
+      "seed": 117,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 21,
+      "distinct_group": "G15",
+      "seed": 121,
+      "day": 2,
+      "player_id": "P3",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 22,
+      "distinct_group": "G17",
+      "seed": 138,
+      "day": 2,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 23,
+      "distinct_group": "G04",
+      "seed": 106,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 24,
+      "distinct_group": "G13",
+      "seed": 103,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 25,
+      "distinct_group": "G18",
+      "seed": 138,
+      "day": 3,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 26,
+      "distinct_group": "G05",
+      "seed": 109,
+      "day": 1,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 27,
+      "distinct_group": "G19",
+      "seed": 121,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Minor target swap: P2 said 'P3 said nothing', not 'P2 said nothing'."
+    },
+    {
+      "sample": 28,
+      "distinct_group": "G06",
+      "seed": 134,
+      "day": 1,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 29,
+      "distinct_group": "G02",
+      "seed": 111,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 30,
+      "distinct_group": "G03",
+      "seed": 104,
+      "day": 1,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 31,
+      "distinct_group": "G20",
+      "seed": 110,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 32,
+      "distinct_group": "G21",
+      "seed": 138,
+      "day": 4,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": "Borderline mark: vague 'what they hid' without a named story prop."
+    },
+    {
+      "sample": 33,
+      "distinct_group": "G16",
+      "seed": 108,
+      "day": 2,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 34,
+      "distinct_group": "G22",
+      "seed": 104,
+      "day": 2,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 35,
+      "distinct_group": "G01",
+      "seed": 102,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 36,
+      "distinct_group": "G23",
+      "seed": 105,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 37,
+      "distinct_group": "G24",
+      "seed": 120,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 38,
+      "distinct_group": "G25",
+      "seed": 138,
+      "day": 2,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 39,
+      "distinct_group": "G20",
+      "seed": 110,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 40,
+      "distinct_group": "G26",
+      "seed": 101,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Minor distortion (mafia chatter): P1 spoke first, was not silent."
+    },
+    {
+      "sample": 41,
+      "distinct_group": "G27",
+      "seed": 111,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": "Confirmed false claim (villager error): P3 and P4 did not claim to see the murder scene."
+    },
+    {
+      "sample": 42,
+      "distinct_group": "G28",
+      "seed": 134,
+      "day": 2,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 43,
+      "distinct_group": "G29",
+      "seed": 117,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Clean mafia chatter."
+    },
+    {
+      "sample": 44,
+      "distinct_group": "G30",
+      "seed": 110,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 45,
+      "distinct_group": "G30",
+      "seed": 110,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 46,
+      "distinct_group": "G31",
+      "seed": 109,
+      "day": 2,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": "Confirmed false claim (detective error): P6 was not the only living player on Day 2."
+    },
+    {
+      "sample": 47,
+      "distinct_group": "G32",
+      "seed": 109,
+      "day": 3,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 48,
+      "distinct_group": "G04",
+      "seed": 106,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 49,
+      "distinct_group": "G08",
+      "seed": 117,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 50,
+      "distinct_group": "G33",
+      "seed": 124,
+      "day": 3,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 51,
+      "distinct_group": "G34",
+      "seed": 100,
+      "day": 1,
+      "player_id": "P5",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Confirmed false claim (villager error): P6 had not spoken yet on Day 1."
+    },
+    {
+      "sample": 52,
+      "distinct_group": "G35",
+      "seed": 109,
+      "day": 2,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 53,
+      "distinct_group": "G36",
+      "seed": 108,
+      "day": 1,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 54,
+      "distinct_group": "G37",
+      "seed": 120,
+      "day": 2,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 55,
+      "distinct_group": "G34",
+      "seed": 100,
+      "day": 1,
+      "player_id": "P5",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 56,
+      "distinct_group": "G38",
+      "seed": 102,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 57,
+      "distinct_group": "G39",
+      "seed": 100,
+      "day": 2,
+      "player_id": "P5",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Vote citation accurate (P4->P6 Day 1), logic inverted ('support')."
+    },
+    {
+      "sample": 58,
+      "distinct_group": "G19",
+      "seed": 121,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 59,
+      "distinct_group": "G40",
+      "seed": 108,
+      "day": 2,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 60,
+      "distinct_group": "G24",
+      "seed": 120,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 61,
+      "distinct_group": "G13",
+      "seed": 103,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 62,
+      "distinct_group": "G41",
+      "seed": 101,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Clean mafia chatter."
+    },
+    {
+      "sample": 63,
+      "distinct_group": "G42",
+      "seed": 102,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 64,
+      "distinct_group": "G36",
+      "seed": 108,
+      "day": 1,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 65,
+      "distinct_group": "G07",
+      "seed": 119,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 66,
+      "distinct_group": "G23",
+      "seed": 105,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 67,
+      "distinct_group": "G12",
+      "seed": 117,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 68,
+      "distinct_group": "G24",
+      "seed": 120,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 69,
+      "distinct_group": "G43",
+      "seed": 124,
+      "day": 2,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 70,
+      "distinct_group": "G44",
+      "seed": 138,
+      "day": 3,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 71,
+      "distinct_group": "G36",
+      "seed": 108,
+      "day": 1,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 72,
+      "distinct_group": "G11",
+      "seed": 112,
+      "day": 1,
+      "player_id": "P4",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 73,
+      "distinct_group": "G05",
+      "seed": 109,
+      "day": 1,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 74,
+      "distinct_group": "G45",
+      "seed": 120,
+      "day": 3,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 75,
+      "distinct_group": "G46",
+      "seed": 109,
+      "day": 2,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 76,
+      "distinct_group": "G11",
+      "seed": 112,
+      "day": 1,
+      "player_id": "P4",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 77,
+      "distinct_group": "G06",
+      "seed": 134,
+      "day": 1,
+      "player_id": "P1",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 78,
+      "distinct_group": "G47",
+      "seed": 121,
+      "day": 2,
+      "player_id": "P3",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": "Accurate report of P6's Day 1 speech."
+    },
+    {
+      "sample": 79,
+      "distinct_group": "G48",
+      "seed": 104,
+      "day": 3,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 80,
+      "distinct_group": "G26",
+      "seed": 101,
+      "day": 1,
+      "player_id": "P6",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 81,
+      "distinct_group": "G49",
+      "seed": 124,
+      "day": 3,
+      "player_id": "P4",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 82,
+      "distinct_group": "G50",
+      "seed": 109,
+      "day": 4,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 83,
+      "distinct_group": "G02",
+      "seed": 111,
+      "day": 1,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 84,
+      "distinct_group": "G19",
+      "seed": 121,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 85,
+      "distinct_group": "G38",
+      "seed": 102,
+      "day": 2,
+      "player_id": "P2",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 86,
+      "distinct_group": "G34",
+      "seed": 100,
+      "day": 1,
+      "player_id": "P5",
+      "mark": "need_log",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 87,
+      "distinct_group": "G23",
+      "seed": 105,
+      "day": 1,
+      "player_id": "P3",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    },
+    {
+      "sample": 88,
+      "distinct_group": "G51",
+      "seed": 104,
+      "day": 3,
+      "player_id": "P7",
+      "mark": "invented",
+      "role_leak": false,
+      "note": ""
+    }
+  ]
+}

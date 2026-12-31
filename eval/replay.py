@@ -62,6 +62,7 @@ REPLAY_CSV_COLUMNS: tuple[str, ...] = (
     "vote_scored",
     "reasonable_vote",
     "reasonable_targets",
+    "evidence_valid",
     "illegal_or_unreadable",
     "prompt_leak",
     "retrieved_before_trim",
@@ -266,6 +267,7 @@ def run_replay(
                             "vote_scored": False,
                             "reasonable_vote": "",
                             "reasonable_targets": "",
+                            "evidence_valid": "",
                             "illegal_or_unreadable": (not ans_valid) or bool(rec_resp.error),
                             "prompt_leak": ";".join(rec_leaks) if rec_leaks else "none",
                             "retrieved_before_trim": r_before,
@@ -350,6 +352,10 @@ def run_replay(
                             "vote_scored": vote_scored,
                             "reasonable_vote": reasonable_ok if vote_scored else "",
                             "reasonable_targets": ",".join(situation.reasonable_vote_targets),
+                            # Leave blank on malformed JSON so JSON errors stay separate from evidence errors.
+                            "evidence_valid": (
+                                parsed_v.evidence_valid if parsed_v.json_valid else ""
+                            ),
                             "illegal_or_unreadable": v_illegal,
                             "prompt_leak": ";".join(v_leaks) if v_leaks else "none",
                             "retrieved_before_trim": v_before,

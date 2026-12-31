@@ -13,10 +13,12 @@ import statistics
 from typing import Any
 
 from engine.models import Event, PlayerView, Role
+from memory.manager import MemoryContext, MemoryManager
 
 from .client import ChatClient, ChatResponse, DEFAULT_TEMPERATURE
 from .personalities import Personality
 from .prompts import (
+    AI_FALLBACK_SPEECH_LINES,
     DEFAULT_RECENT_CHAT_LIMIT,
     PASS_TURN_TEXT,
     build_night_prompt,
@@ -26,6 +28,12 @@ from .prompts import (
 )
 
 REPEAT_SIMILARITY_THRESHOLD = 0.85
+MAX_SPEECH_ATTEMPTS = 3
+SPEECH_RETRY_TEMP_STEP = 0.25
+MAX_SPEECH_RETRY_TEMP = 1.15
+_IGNORED_SPEECH_TEXTS: frozenset[str] = frozenset(
+    (PASS_TURN_TEXT, *AI_FALLBACK_SPEECH_LINES)
+)
 _THINK_TAG_RE = re.compile(r"</?think\b[^>]*>", re.IGNORECASE)
 _NORMALIZE_RE = re.compile(r"[^a-z0-9]+")
 
@@ -50,6 +58,19 @@ def _normalize_text(text: str) -> str:
     return _NORMALIZE_RE.sub(" ", text.lower()).strip()
 
 
+def choose_fallback_speech(
+    prior_speeches: list[str] | tuple[str, ...], call_seed: int
+) -> str:
+    """Pick a deterministic, natural fallback line not already used in recent chat."""
+    used = {text.strip() for text in prior_speeches}
+    start = call_seed % len(AI_FALLBACK_SPEECH_LINES)
+    for offset in range(len(AI_FALLBACK_SPEECH_LINES)):
+        candidate = AI_FALLBACK_SPEECH_LINES[(start + offset) % len(AI_FALLBACK_SPEECH_LINES)]
+        if candidate not in used:
+            return candidate
+    return AI_FALLBACK_SPEECH_LINES[start]
+
+
 def is_repeating_speech(
     candidate: str,
     prior_speeches: list[str] | tuple[str, ...],
@@ -57,10 +78,10 @@ def is_repeating_speech(
 ) -> bool:
     """Return True if `candidate` matches or closely repeats any prior speech."""
     norm_candidate = _normalize_text(candidate)
-    if not norm_candidate or candidate.strip() == PASS_TURN_TEXT:
+    if not norm_candidate or candidate.strip() in _IGNORED_SPEECH_TEXTS:
         return False
     for prior in prior_speeches:
-        if prior.strip() == PASS_TURN_TEXT:
+        if prior.strip() in _IGNORED_SPEECH_TEXTS:
             continue
         norm_prior = _normalize_text(prior)
         if not norm_prior:
@@ -281,6 +302,7 @@ class CheckStats:
     vote_illegal_target: int = 0
     vote_bad_evidence: int = 0
     vote_bad_evidence_kept: int = 0
+    vote_teammate_retry: int = 0
     vote_engine_fallback: int = 0
 
     night_calls: int = 0
@@ -335,6 +357,7 @@ class AIPlayer:
         logger: JsonlTurnLogger | None = None,
         temperature: float = DEFAULT_TEMPERATURE,
         recent_chat_limit: int = DEFAULT_RECENT_CHAT_LIMIT,
+        memory_manager: MemoryManager | None = None,
     ) -> None:
         self.player_id = player_id
         self.game_seed = game_seed
@@ -344,7 +367,13 @@ class AIPlayer:
         self._logger = logger
         self._temperature = temperature
         self._recent_chat_limit = recent_chat_limit
+        self._memory_manager = memory_manager
         self._own_past_speeches: list[str] = []
+
+    def _prepare_memory(self, view: PlayerView) -> MemoryContext | None:
+        if self._memory_manager is None:
+            return None
+        return self._memory_manager.prepare_context(view)
 
     def _recent_other_speeches(self, view: PlayerView) -> list[str]:
         speeches = [
@@ -365,6 +394,7 @@ class AIPlayer:
         system: str,
         user: str,
         json_schema: dict[str, Any] | None,
+        temperature: float | None = None,
     ) -> tuple[int, ChatResponse]:
         call_seed = derive_call_seed(
             self.game_seed,
@@ -374,11 +404,12 @@ class AIPlayer:
             action,
             attempt,
         )
+        effective_temp = self._temperature if temperature is None else temperature
         response = self._client.chat(
             system=system,
             user=user,
             seed=call_seed,
-            temperature=self._temperature,
+            temperature=effective_temp,
             json_schema=json_schema,
         )
         self._stats.reply_times.append(response.elapsed_seconds)
@@ -402,6 +433,7 @@ class AIPlayer:
         parsed_target: str | None = None,
         parsed_reason: str | None = None,
         parsed_evidence: int | None = None,
+        memory_context: MemoryContext | None = None,
     ) -> None:
         if self._logger is None:
             return
@@ -412,6 +444,12 @@ class AIPlayer:
                 "player_id": self.player_id,
                 "role": view.role.value,
                 "personality": self.personality.key,
+                "memory_mode": memory_context.mode if memory_context is not None else "recent",
+                "retrieved_count": (
+                    len(memory_context.retrieved_chat_events)
+                    if memory_context is not None
+                    else 0
+                ),
                 "day": view.day,
                 "phase": view.phase.value,
                 "action": action,
@@ -470,13 +508,15 @@ class AIPlayer:
 
     def speak(self, view: PlayerView) -> str:
         self._stats.speech_calls += 1
+        memory_context = self._prepare_memory(view)
         prior_speeches = [
             *self._own_past_speeches,
             *self._recent_other_speeches(view),
         ]
         retry_hint: str | None = None
+        last_seed = 0
 
-        for attempt in (0, 1):
+        for attempt in range(MAX_SPEECH_ATTEMPTS):
             prompt = build_speech_prompt(
                 view,
                 self.personality,
@@ -485,6 +525,15 @@ class AIPlayer:
                 num_ctx=self._client.num_ctx,
                 num_predict=self._client.num_predict,
                 retry_hint=retry_hint,
+                memory_context=memory_context,
+            )
+            call_temp = (
+                self._temperature
+                if attempt == 0
+                else min(
+                    MAX_SPEECH_RETRY_TEMP,
+                    round(self._temperature + SPEECH_RETRY_TEMP_STEP * attempt, 2),
+                )
             )
             call_seed, response = self._call_model(
                 view=view,
@@ -493,7 +542,9 @@ class AIPlayer:
                 system=prompt.system,
                 user=prompt.user,
                 json_schema=None,
+                temperature=call_temp,
             )
+            last_seed = call_seed
             hard_issues, soft_issues = self._inspect_speech(response, prior_speeches)
             all_issues = [*hard_issues, *soft_issues]
 
@@ -511,20 +562,32 @@ class AIPlayer:
                     response=response,
                     checks_triggered=[],
                     outcome="accepted",
+                    memory_context=memory_context,
                 )
                 return final_text
 
-            if attempt == 0:
+            if attempt < MAX_SPEECH_ATTEMPTS - 1:
                 self._stats.speech_retries += 1
                 hints: list[str] = []
                 if "empty" in hard_issues or "client_error" in hard_issues:
-                    hints.append("Your last reply was empty or failed. Write 1 to 3 short sentences.")
+                    hints.append("Your last reply was empty or failed. Write 1 to 2 short sentences.")
                 if "cutoff" in hard_issues:
                     hints.append("Your last reply was cut off. Keep it shorter (1 to 2 complete sentences).")
                 if "thinking" in hard_issues:
                     hints.append("Do not include thinking tags or internal reasoning.")
                 if "repeat" in hard_issues:
-                    hints.append("Your last reply repeated an earlier statement. Make a fresh point.")
+                    if attempt == 0:
+                        hints.append(
+                            "Your last reply repeated an earlier statement. Say something "
+                            "completely different in your own words—question a different living "
+                            "player, mention a vote, or comment on an elimination."
+                        )
+                    else:
+                        hints.append(
+                            "Still too similar to earlier chat. Write one short, original "
+                            "sentence focused on a specific living player or vote instead of "
+                            "reusing phrasing from above."
+                        )
                 if "impersonation" in hard_issues:
                     hints.append(
                         f"Your last reply claimed to be another player. You are {self.player_id}; never claim to be someone else."
@@ -545,10 +608,11 @@ class AIPlayer:
                     response=response,
                     checks_triggered=all_issues,
                     outcome="retry",
+                    memory_context=memory_context,
                 )
                 continue
 
-            # Second attempt failed.
+            # Final attempt failed.
             if not hard_issues and "self_id_slip" in soft_issues:
                 # Keep non-repeating complete speech with self-ID slip and flag it.
                 final_text = response.content.strip()
@@ -565,10 +629,12 @@ class AIPlayer:
                     response=response,
                     checks_triggered=all_issues,
                     outcome="kept_self_id_slip",
+                    memory_context=memory_context,
                 )
                 return final_text
 
             self._stats.speech_passed += 1
+            fallback_text = choose_fallback_speech(prior_speeches, call_seed)
             self._log_attempt(
                 view=view,
                 action="speak",
@@ -579,14 +645,16 @@ class AIPlayer:
                 dropped_chat_count=prompt.dropped_chat_count,
                 response=response,
                 checks_triggered=all_issues,
-                outcome="pass_turn",
+                outcome="fallback_speech",
+                memory_context=memory_context,
             )
-            return PASS_TURN_TEXT
+            return fallback_text
 
-        return PASS_TURN_TEXT  # pragma: no cover
+        return choose_fallback_speech(prior_speeches, last_seed)  # pragma: no cover
 
     def vote(self, view: PlayerView) -> str:
         self._stats.vote_calls += 1
+        memory_context = self._prepare_memory(view)
         retry_hint: str | None = None
 
         for attempt in (0, 1):
@@ -598,6 +666,7 @@ class AIPlayer:
                 num_ctx=self._client.num_ctx,
                 num_predict=self._client.num_predict,
                 retry_hint=retry_hint,
+                memory_context=memory_context,
             )
             call_seed, response = self._call_model(
                 view=view,
@@ -623,6 +692,23 @@ class AIPlayer:
                 checks.append("bad_evidence")
                 self._stats.vote_bad_evidence += 1
 
+            non_mafia_targets = (
+                tuple(pid for pid in prompt.legal_targets if pid not in view.mafia_teammates)
+                if view.role == Role.MAFIA
+                else ()
+            )
+            teammate_vote = (
+                attempt == 0
+                and view.role == Role.MAFIA
+                and parsed.json_valid
+                and parsed.target_legal
+                and parsed.target in view.mafia_teammates
+                and bool(non_mafia_targets)
+            )
+            if teammate_vote:
+                checks.append("mafia_teammate_vote")
+                self._stats.vote_teammate_retry += 1
+
             if not checks:
                 self._log_attempt(
                     view=view,
@@ -638,6 +724,7 @@ class AIPlayer:
                     parsed_target=parsed.target,
                     parsed_reason=parsed.reason,
                     parsed_evidence=parsed.evidence,
+                    memory_context=memory_context,
                 )
                 return parsed.target
 
@@ -652,10 +739,16 @@ class AIPlayer:
                     reasons.append(
                         "the evidence number did not exist or did not involve the target"
                     )
+                if teammate_vote:
+                    reasons.append(
+                        "that player is on your mafia team—your team wants non-mafia players "
+                        f"eliminated ({', '.join(non_mafia_targets)})"
+                    )
                 detail = "; ".join(reasons) or "the request failed"
+                target_choices = non_mafia_targets if teammate_vote else prompt.legal_targets
                 retry_hint = (
                     f"Your previous vote reply was rejected because {detail}. "
-                    f"Pick one target from {', '.join(prompt.legal_targets)}, provide a "
+                    f"Pick one target from {', '.join(target_choices)}, provide a "
                     "non-empty reason, and set evidence to a matching Event number or null."
                 )
                 self._log_attempt(
@@ -672,6 +765,7 @@ class AIPlayer:
                     parsed_target=parsed.target,
                     parsed_reason=parsed.reason,
                     parsed_evidence=parsed.evidence,
+                    memory_context=memory_context,
                 )
                 continue
 
@@ -692,6 +786,7 @@ class AIPlayer:
                     parsed_target=parsed.target,
                     parsed_reason=parsed.reason,
                     parsed_evidence=parsed.evidence,
+                    memory_context=memory_context,
                 )
                 return parsed.target
 
@@ -711,6 +806,7 @@ class AIPlayer:
                 parsed_target=parsed.target,
                 parsed_reason=parsed.reason,
                 parsed_evidence=parsed.evidence,
+                memory_context=memory_context,
             )
             return parsed.target
 
@@ -718,6 +814,7 @@ class AIPlayer:
 
     def night_action(self, view: PlayerView) -> str:
         self._stats.night_calls += 1
+        memory_context = self._prepare_memory(view)
         legal_targets = compute_legal_targets(view, "night_action")
         retry_hint: str | None = None
 
@@ -730,6 +827,7 @@ class AIPlayer:
                 num_ctx=self._client.num_ctx,
                 num_predict=self._client.num_predict,
                 retry_hint=retry_hint,
+                memory_context=memory_context,
             )
             call_seed, response = self._call_model(
                 view=view,
@@ -764,6 +862,7 @@ class AIPlayer:
                     outcome="accepted",
                     parsed_target=parsed.target,
                     parsed_reason=parsed.reason,
+                    memory_context=memory_context,
                 )
                 return parsed.target
 
@@ -792,6 +891,7 @@ class AIPlayer:
                     outcome="retry",
                     parsed_target=parsed.target,
                     parsed_reason=parsed.reason,
+                    memory_context=memory_context,
                 )
                 continue
 
@@ -809,6 +909,7 @@ class AIPlayer:
                 outcome="engine_fallback",
                 parsed_target=parsed.target,
                 parsed_reason=parsed.reason,
+                memory_context=memory_context,
             )
             return parsed.target
 

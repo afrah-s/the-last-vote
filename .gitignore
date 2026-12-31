@@ -5,3 +5,6 @@ __pycache__/
 bench/results/*.csv
 bench/results/*.jsonl
 logs/
+memory_db/
+*.sqlite3
+eval/results/

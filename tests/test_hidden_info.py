@@ -11,6 +11,7 @@ import pytest
 from ai import AIPlayer, CheckStats, assign_personalities
 from ai.client import ChatResponse
 from engine import Event, GameEngine, Phase, Role, assign_roles
+from memory import MEMORY_MODES, MemoryManager
 import play
 
 
@@ -152,8 +153,10 @@ class _PerPlayerAuditClient:
 
 
 @pytest.mark.parametrize("player_count", [5, 7])
+@pytest.mark.parametrize("memory_mode", MEMORY_MODES)
 def test_hidden_information_audit_all_prompts_including_retries_and_dead_players(
     player_count: int,
+    memory_mode: str,
 ) -> None:
     seed = 2
     roles = assign_roles(player_count, seed)
@@ -170,23 +173,28 @@ def test_hidden_information_audit_all_prompts_including_retries_and_dead_players
         ("vote", 2),
     }
 
-    players = {
-        pid: AIPlayer(
-            player_id=pid,
-            game_seed=seed,
-            personality=personalities[pid],
-            client=_PerPlayerAuditClient(
+    manager = MemoryManager(memory_mode, use_chroma=False)
+    try:
+        players = {
+            pid: AIPlayer(
                 player_id=pid,
-                records=records,
-                force_retry_once=force_retries,
-                roles_for_scripting=roles,
-                counter=counter,
-            ),
-            stats=stats,
-        )
-        for pid in player_ids
-    }
-    result = GameEngine(player_count, seed, players=players).run()
+                game_seed=seed,
+                personality=personalities[pid],
+                client=_PerPlayerAuditClient(
+                    player_id=pid,
+                    records=records,
+                    force_retry_once=force_retries,
+                    roles_for_scripting=roles,
+                    counter=counter,
+                ),
+                stats=stats,
+                memory_manager=manager,
+            )
+            for pid in player_ids
+        }
+        result = GameEngine(player_count, seed, players=players).run()
+    finally:
+        manager.close()
 
     # Non-vacuous preconditions: retries, detective results, mafia targets, and deaths occurred.
     assert any(r["action"] == "speak" and r["is_retry"] for r in records)
@@ -240,6 +248,7 @@ def test_hidden_information_audit_all_prompts_including_retries_and_dead_players
         if role != Role.DETECTIVE:
             assert "(your detective check)" not in combined
             assert "detective_result" not in combined
+            assert "SQL your detective checks:" not in combined
             for other_id in player_ids:
                 assert f"{other_id} is mafia" not in combined
                 assert f"{other_id} is not_mafia" not in combined
@@ -257,6 +266,7 @@ def test_hidden_information_audit_all_prompts_including_retries_and_dead_players
         if role != Role.MAFIA:
             assert "Your mafia teammate(s):" not in combined
             assert "(mafia private)" not in combined
+            assert "SQL mafia private targets:" not in combined
             assert "mafia_target" not in combined
         else:
             expected_mates = {
@@ -292,7 +302,10 @@ def test_hidden_information_audit_all_prompts_including_retries_and_dead_players
                     )
 
         non_check_text = "\n".join(
-            line for line in combined.splitlines() if "(your detective check):" not in line
+            line
+            for line in combined.splitlines()
+            if "(your detective check):" not in line
+            and "SQL your detective checks:" not in line
         )
         for other_id, other_role in result.roles.items():
             if other_id == pid:
@@ -306,7 +319,10 @@ def test_hidden_information_audit_all_prompts_including_retries_and_dead_players
                 # Detective may see "{other_id} is mafia/not_mafia" only on a verified check line.
                 for line in user.splitlines():
                     if f"{other_id} is {other_role.value}" in line:
-                        assert "(your detective check):" in line
+                        assert (
+                            "(your detective check):" in line
+                            or "SQL your detective checks:" in line
+                        )
                         assert any(
                             e.action == "detective_result"
                             and e.visible_to == (pid,)
@@ -412,6 +428,7 @@ def test_human_mode_screen_output_audit_all_roles() -> None:
             seed=seed,
             client=_HumanAuditClient(),
             all_ai=False,
+            memory_mode="hybrid",
             input_fn=fake_input,
             output=buf,
         )
@@ -425,6 +442,8 @@ def test_human_mode_screen_output_audit_all_roles() -> None:
         assert "detective_check" not in pre_reveal
         assert "detective_result" not in pre_reveal
         assert "mafia_target" not in pre_reveal
+        assert "final suspicion:" not in pre_reveal
+        assert "suspicion notes" not in pre_reveal
         assert "Result:" in post_reveal
 
         pre_reveal_non_check = "\n".join(

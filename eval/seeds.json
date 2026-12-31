@@ -1,0 +1,28 @@
+{
+  "description": "Fixed deterministic seeds for Task 05 evaluation. Committed before running any games.",
+  "player_count": 7,
+  "role_mix_note": "Balanced 8 villager / 6 mafia / 6 detective mix for the experimental seat (not natural 7-player odds of 4/7, 2/7, 1/7).",
+  "replay_seeds": [11, 22, 33, 44, 55],
+  "games": [
+    {"seed": 100, "experimental_seat": "P5", "expected_role": "villager"},
+    {"seed": 101, "experimental_seat": "P6", "expected_role": "mafia"},
+    {"seed": 102, "experimental_seat": "P2", "expected_role": "villager"},
+    {"seed": 103, "experimental_seat": "P6", "expected_role": "villager"},
+    {"seed": 104, "experimental_seat": "P7", "expected_role": "mafia"},
+    {"seed": 105, "experimental_seat": "P3", "expected_role": "villager"},
+    {"seed": 106, "experimental_seat": "P6", "expected_role": "villager"},
+    {"seed": 107, "experimental_seat": "P6", "expected_role": "villager"},
+    {"seed": 108, "experimental_seat": "P1", "expected_role": "villager"},
+    {"seed": 109, "experimental_seat": "P7", "expected_role": "detective"},
+    {"seed": 110, "experimental_seat": "P2", "expected_role": "detective"},
+    {"seed": 111, "experimental_seat": "P2", "expected_role": "villager"},
+    {"seed": 112, "experimental_seat": "P4", "expected_role": "detective"},
+    {"seed": 117, "experimental_seat": "P2", "expected_role": "mafia"},
+    {"seed": 119, "experimental_seat": "P3", "expected_role": "mafia"},
+    {"seed": 120, "experimental_seat": "P3", "expected_role": "mafia"},
+    {"seed": 121, "experimental_seat": "P3", "expected_role": "detective"},
+    {"seed": 124, "experimental_seat": "P4", "expected_role": "mafia"},
+    {"seed": 134, "experimental_seat": "P1", "expected_role": "detective"},
+    {"seed": 138, "experimental_seat": "P4", "expected_role": "detective"}
+  ]
+}

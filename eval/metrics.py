@@ -317,11 +317,16 @@ def bootstrap_paired_diff_ci(
     return (mean_diff, lo, hi, len(shared))
 
 
-def summarize_replay_turns(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize_replay_turns(
+    rows: list[dict[str, Any]],
+    *,
+    older_chat_vote_ids: set[str] | None = None,
+) -> dict[str, Any]:
     """Compute situation-averaged replay metrics and paired comparisons across modes."""
     by_mode: dict[str, Any] = {}
     recall_sit_means: dict[str, dict[str, float]] = {}
     vote_sit_means: dict[str, dict[str, float]] = {}
+    older_ids = set(older_chat_vote_ids or ())
 
     for mode in MEMORY_MODES:
         mrows = [r for r in rows if r.get("memory_mode") == mode]
@@ -407,6 +412,39 @@ def summarize_replay_turns(rows: list[dict[str, Any]]) -> dict[str, Any]:
         rec_hit_total = len(rec_hit_sits)
         vote_hit_total = len(vote_hit_sits)
 
+        def _subset_stats(subset_rows: list[dict[str, Any]], ok_field: str) -> dict[str, Any]:
+            by_sit: dict[str, list[float]] = defaultdict(list)
+            ok_calls = 0
+            for r in subset_rows:
+                ok = 1.0 if str(r.get(ok_field)).lower() == "true" else 0.0
+                ok_calls += int(ok)
+                by_sit[str(r["situation_id"])].append(ok)
+            vals = [sum(v) / len(v) for _, v in sorted(by_sit.items())]
+            return {
+                "ok_calls": ok_calls,
+                "calls": len(subset_rows),
+                "situations": len(vals),
+                "mean": (sum(vals) / len(vals)) if vals else 0.0,
+                "ci": bootstrap_mean_ci(vals),
+            }
+
+        recall_when_hit = _subset_stats(
+            [r for r in recall_rows if str(r.get("all_needed_in_prompt")).lower() == "true"],
+            "correct",
+        )
+        vote_when_hit = _subset_stats(
+            [r for r in vote_scored if str(r.get("all_needed_in_prompt")).lower() == "true"],
+            "reasonable_vote",
+        )
+        detective_check_votes = _subset_stats(
+            [r for r in vote_scored if str(r["situation_id"]) not in older_ids],
+            "reasonable_vote",
+        )
+        older_chat_votes = _subset_stats(
+            [r for r in vote_scored if str(r["situation_id"]) in older_ids],
+            "reasonable_vote",
+        )
+
         by_mode[mode] = {
             "total_calls": len(mrows),
             "recall_calls": len(recall_rows),
@@ -421,6 +459,10 @@ def summarize_replay_turns(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "recall_prompt_total": rec_hit_total,
             "vote_prompt_hits": vote_prompt_hits,
             "vote_prompt_total": vote_hit_total,
+            "recall_when_hit": recall_when_hit,
+            "vote_when_hit": vote_when_hit,
+            "detective_check_votes": detective_check_votes,
+            "older_chat_votes": older_chat_votes,
             "vote_scored_calls": len(vote_scored),
             "vote_reasonable_calls": vote_ok_calls,
             "vote_situations": len(v_vals),

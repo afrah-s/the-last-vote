@@ -109,10 +109,51 @@ def build_review_sample(
     return ("\n".join(sample_lines), "\n".join(key_lines))
 
 
+def _format_commit_note(
+    metadata: dict[str, Any],
+    replay_metadata: dict[str, Any] | None,
+    games_metadata: dict[str, Any] | None,
+) -> str:
+    rep_c = str((replay_metadata or {}).get("git_commit", "")).strip()
+    gam_c = str((games_metadata or {}).get("git_commit", "")).strip()
+    if rep_c and gam_c:
+        if rep_c == gam_c:
+            short = rep_c[:7]
+            commit_line = (
+                f"Both metadata files (`replay_metadata.json` and `games_metadata.json`) "
+                f"record commit `{short}` (`{rep_c}`)."
+            )
+        else:
+            commit_line = (
+                f"WARNING: metadata commits differ (`replay_metadata.json`: `{rep_c}`, "
+                f"`games_metadata.json`: `{gam_c}`)."
+            )
+    else:
+        single = str(metadata.get("git_commit", "unknown")).strip()
+        commit_line = f"Metadata records commit `{single[:7]}` (`{single}`)."
+    return (
+        f"{commit_line} These results apply to `qwen3:1.7b` and version 1 rules "
+        "(5- and 7-player setups, `include_suspicion=False`, frozen Task 04 prompts and retries)."
+    )
+
+
+def _fmt_diff_verdict(label: str, diff_tuple: tuple[float, float, float, int], note: str = "") -> str:
+    diff, lo, hi, n = diff_tuple
+    suffix = f"; {note}" if note else ""
+    if lo > 0:
+        return f"- **{label}:** higher by {_fmt_pct(diff)} (95% CI [{100.0*lo:.1f}%, {100.0*hi:.1f}%], n={n}{suffix})."
+    if hi < 0:
+        return f"- **{label}:** lower by {_fmt_pct(-diff)} (95% CI [{100.0*lo:.1f}%, {100.0*hi:.1f}%], n={n}{suffix})."
+    return f"- **{label}:** difference too small / noisy to tell (mean diff {_fmt_pct(diff)}, 95% CI [{100.0*lo:.1f}%, {100.0*hi:.1f}%], n={n}{suffix})."
+
+
 def render_report(
     replay_summary: dict[str, Any],
     game_summary: dict[str, Any],
     metadata: dict[str, Any],
+    *,
+    replay_metadata: dict[str, Any] | None = None,
+    games_metadata: dict[str, Any] | None = None,
 ) -> str:
     """Render `eval/REPORT.md` with raw counts, 95% intervals, paired diffs, and charts."""
     rm = replay_summary["by_mode"]
@@ -127,6 +168,8 @@ def render_report(
         "> **Pilot caveat:** 20 games per mode is a pilot, not statistical proof. "
         "The overall game win rate reflects a fixed balanced experimental-seat mix "
         "(**8 villager / 6 mafia / 6 detective**), **not** natural 7-player role odds (4/7, 2/7, 1/7).",
+        "",
+        _format_commit_note(metadata, replay_metadata, games_metadata),
         "",
         "## Frozen settings",
         "```json",
@@ -197,6 +240,48 @@ def render_report(
 
     lines.extend([
         "",
+        "## 2c. Recall and vote accuracy where the needed event reached the prompt",
+        "",
+        "Conditioned strictly on rows with `all_needed_in_prompt = True` (separates small-model "
+        "reasoning errors from missing-event/retrieval failures; situation sets differ per mode).",
+        "",
+        "| Mode | Recall when hit (calls) | Situations | Mean (95% CI) | Vote when hit (calls) | Situations | Mean (95% CI) |",
+        "| --- | ---: | ---: | --- | ---: | ---: | --- |",
+    ])
+    for mode in MEMORY_MODES:
+        d = rm[mode]
+        rh = d["recall_when_hit"]
+        vh = d["vote_when_hit"]
+        rh_str = f"{_fmt_pct(rh['mean'])} {_fmt_ci(rh['ci'])}" if rh["situations"] else "N/A"
+        vh_str = f"{_fmt_pct(vh['mean'])} {_fmt_ci(vh['ci'])}" if vh["situations"] else "N/A"
+        lines.append(
+            f"| `{mode}` | {rh['ok_calls']}/{rh['calls']} | {rh['situations']} | {rh_str} | "
+            f"{vh['ok_calls']}/{vh['calls']} | {vh['situations']} | {vh_str} |"
+        )
+
+    lines.extend([
+        "",
+        "## 2d. Post-hoc vote split: detective-check vs older-chat situations",
+        "",
+        "> **Post-hoc / exploratory:** This split was added after viewing the saved replay results "
+        "and has small situation counts; treat it as descriptive only.",
+        "",
+        "| Mode | Detective-check votes (calls) | n | Mean (95% CI) | Older-chat votes (calls) | n | Mean (95% CI) |",
+        "| --- | ---: | ---: | --- | ---: | ---: | --- |",
+    ])
+    for mode in MEMORY_MODES:
+        d = rm[mode]
+        dv = d["detective_check_votes"]
+        ov = d["older_chat_votes"]
+        dv_str = f"{_fmt_pct(dv['mean'])} {_fmt_ci(dv['ci'])}" if dv["situations"] else "N/A"
+        ov_str = f"{_fmt_pct(ov['mean'])} {_fmt_ci(ov['ci'])}" if ov["situations"] else "N/A"
+        lines.append(
+            f"| `{mode}` | {dv['ok_calls']}/{dv['calls']} | {dv['situations']} | {dv_str} | "
+            f"{ov['ok_calls']}/{ov['calls']} | {ov['situations']} | {ov_str} |"
+        )
+
+    lines.extend([
+        "",
         "## 3. Full games (experimental seat vs 6 `recent` seats; 20 matched seeds/mode)",
         "",
         "| Mode | Overall win (8V/6M/6D mix) | 95% Wilson CI | Villager | Detective | Mafia |",
@@ -256,26 +341,38 @@ def render_report(
         )
 
     # Plain summary verdict based strictly on paired CIs.
-    lines.extend(["", "## 5. Did `hybrid` help, and what did it cost?", ""])
-    h_vs_r_rec = pr["hybrid_minus_recent"]
-    h_vs_r_win = pw["hybrid_minus_recent"]
-    if h_vs_r_rec[1] > 0:
-        lines.append(f"- **Replay recall vs `recent`:** `hybrid` improved recall by {_fmt_pct(h_vs_r_rec[0])} (95% CI above 0).")
-    elif h_vs_r_rec[2] < 0:
-        lines.append(f"- **Replay recall vs `recent`:** `hybrid` scored lower by {_fmt_pct(-h_vs_r_rec[0])} (95% CI below 0).")
-    else:
+    lines.extend([
+        "",
+        "## 5. Did `hybrid` help, and what did it cost?",
+        "",
+        "**`hybrid` vs `recent`:**",
+        _fmt_diff_verdict("Replay recall (`hybrid - recent`)", pr["hybrid_minus_recent"]),
+        _fmt_diff_verdict("Replay votes (`hybrid - recent`)", pv["hybrid_minus_recent"]),
+        _fmt_diff_verdict("Full-game win rate (`hybrid - recent`)", pw["hybrid_minus_recent"], "20-game pilot"),
+        "",
+        "**`hybrid` vs `full`:**",
+        _fmt_diff_verdict("Replay recall (`hybrid - full`)", pr["hybrid_minus_full"]),
+        _fmt_diff_verdict("Replay votes (`hybrid - full`)", pv["hybrid_minus_full"]),
+        _fmt_diff_verdict("Full-game win rate (`hybrid - full`)", pw["hybrid_minus_full"], "20-game pilot"),
+        "",
+        "**Token and reply-time cost:**",
+    ])
+    for mode in MEMORY_MODES:
+        d = rm[mode]
+        g = gm[mode]
+        r_med_tok = "N/A" if d["median_prompt_tokens"] is None else f"{d['median_prompt_tokens']:.0f}"
+        r_max_tok = "N/A" if d["max_prompt_tokens"] is None else f"{d['max_prompt_tokens']}"
+        r_med_s = "N/A" if d["median_reply_seconds"] is None else f"{d['median_reply_seconds']:.2f}s"
+        r_slow_s = "N/A" if d["slowest_reply_seconds"] is None else f"{d['slowest_reply_seconds']:.2f}s"
+        g_med_tok = "N/A" if g["median_prompt_tokens"] is None else f"{g['median_prompt_tokens']:.0f}"
+        g_max_tok = "N/A" if g["max_prompt_tokens"] is None else f"{g['max_prompt_tokens']}"
+        g_med_s = "N/A" if g["median_reply_seconds"] is None else f"{g['median_reply_seconds']:.2f}s"
+        g_slow_s = "N/A" if g["slowest_reply_seconds"] is None else f"{g['slowest_reply_seconds']:.2f}s"
+        gpu = "N/A" if g["peak_gpu_mem_mb"] is None else f"{g['peak_gpu_mem_mb']} MB"
         lines.append(
-            f"- **Replay recall vs `recent`:** difference too small / noisy to tell "
-            f"(mean diff {_fmt_pct(h_vs_r_rec[0])}, 95% CI [{100.0*h_vs_r_rec[1]:.1f}%, {100.0*h_vs_r_rec[2]:.1f}%])."
-        )
-    if h_vs_r_win[1] > 0:
-        lines.append(f"- **Full-game win rate vs `recent`:** `hybrid` led by {_fmt_pct(h_vs_r_win[0])} (95% CI above 0; still a 20-game pilot).")
-    elif h_vs_r_win[2] < 0:
-        lines.append(f"- **Full-game win rate vs `recent`:** `hybrid` trailed by {_fmt_pct(-h_vs_r_win[0])} (95% CI below 0; still a 20-game pilot).")
-    else:
-        lines.append(
-            f"- **Full-game win rate vs `recent`:** difference too small to tell in a 20-game pilot "
-            f"(mean diff {_fmt_pct(h_vs_r_win[0])}, 95% CI [{100.0*h_vs_r_win[1]:.1f}%, {100.0*h_vs_r_win[2]:.1f}%])."
+            f"- `{mode}`: games median/max `{g_med_tok}`/`{g_max_tok}` tok, median/slowest `{g_med_s}`/`{g_slow_s}`, "
+            f"peak GPU `{gpu}`, dropped turns `{g['dropped_history_turns']}`; "
+            f"replay median/max `{r_med_tok}`/`{r_max_tok}` tok, median/slowest `{r_med_s}`/`{r_slow_s}`."
         )
     lines.append(
         "- **Human review:** mark `eval/review_sample.md` before checking the gitignored key "
@@ -321,21 +418,55 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--results-dir", type=Path, required=True)
     parser.add_argument("--report-out", type=Path, default=Path("eval/REPORT.md"))
     parser.add_argument("--sample-out", type=Path, default=Path("eval/review_sample.md"))
+    parser.add_argument(
+        "--skip-review-sample",
+        action="store_true",
+        help="Only regenerate REPORT.md without overwriting review_sample.md or review_key.md.",
+    )
     args = parser.parse_args(argv)
 
     replay_rows = _read_csv(args.results_dir / "replay_turns.csv")
     game_rows = _read_csv(args.results_dir / "games.csv")
     game_turns = _read_csv(args.results_dir / "game_turns.csv")
-    meta_file = args.results_dir / "games_metadata.json"
-    if not meta_file.exists():
-        meta_file = args.results_dir / "replay_metadata.json"
-    metadata = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else {}
+    replay_meta_path = args.results_dir / "replay_metadata.json"
+    games_meta_path = args.results_dir / "games_metadata.json"
+    replay_meta = (
+        json.loads(replay_meta_path.read_text(encoding="utf-8"))
+        if replay_meta_path.exists()
+        else None
+    )
+    games_meta = (
+        json.loads(games_meta_path.read_text(encoding="utf-8"))
+        if games_meta_path.exists()
+        else None
+    )
+    metadata = games_meta or replay_meta or {}
 
-    replay_summary = summarize_replay_turns(replay_rows)
+    older_chat_vote_ids: set[str] = set()
+    try:
+        for s in load_situations(DEFAULT_SITUATIONS_PATH):
+            if s.reasonable_vote_targets and s.vote_depends_on_older_chat:
+                older_chat_vote_ids.add(s.id)
+    except (OSError, ValueError):
+        pass
+
+    replay_summary = summarize_replay_turns(
+        replay_rows, older_chat_vote_ids=older_chat_vote_ids
+    )
     game_summary = summarize_game_results(game_rows, game_turns)
     args.report_out.write_text(
-        render_report(replay_summary, game_summary, metadata), encoding="utf-8"
+        render_report(
+            replay_summary,
+            game_summary,
+            metadata,
+            replay_metadata=replay_meta,
+            games_metadata=games_meta,
+        ),
+        encoding="utf-8",
     )
+    if args.skip_review_sample:
+        print(f"Wrote {args.report_out} (left review_sample.md and review_key.md untouched)")
+        return 0
     sample_md, key_md = build_review_sample(game_turns)
     args.sample_out.write_text(sample_md, encoding="utf-8")
     key_path = args.results_dir / "review_key.md"

@@ -362,12 +362,38 @@ def test_metrics_situation_averaging_fallbacks_and_blind_review() -> None:
     lo, hi = wilson_ci(1, 2)
     assert 0.09 < lo < 0.10 and 0.90 < hi < 0.91
 
-    report_md = render_report(rs, gs, {"include_suspicion": False, "git_commit": "abc"})
+    report_md = render_report(
+        rs,
+        gs,
+        {"include_suspicion": False, "git_commit": "85735bf3b202936aac96e49eb53aaf75899f201e"},
+        replay_metadata={"git_commit": "85735bf3b202936aac96e49eb53aaf75899f201e"},
+        games_metadata={"git_commit": "85735bf3b202936aac96e49eb53aaf75899f201e"},
+    )
     assert "8 villager / 6 mafia / 6 detective" in report_md
     assert "include_suspicion" in report_md
     assert "Repeated filler speeches" in report_md
     assert "Shared-game recipes" in report_md
     assert "Needed-event prompt hit rate" in report_md
+    assert "Recall and vote accuracy where the needed event reached the prompt" in report_md
+    assert "Post-hoc vote split: detective-check vs older-chat situations" in report_md
+    assert "**`hybrid` vs `full`:**" in report_md
+    assert "**Token and reply-time cost:**" in report_md
+    assert "record commit `85735bf`" in report_md
+    assert "qwen3:1.7b` and version 1 rules" in report_md
+
+    # Verify post-hoc split and hit-conditioned recall/vote summaries on fixed input.
+    split_rows = [
+        {"memory_mode": "hybrid", "situation_id": "S02", "action": "vote", "older_than_recent": "false", "all_needed_in_prompt": "true", "vote_scored": "true", "reasonable_vote": "true", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "500", "reply_seconds": "1.0", "retrieved_after_trim": "0", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
+        {"memory_mode": "hybrid", "situation_id": "S17", "action": "vote", "older_than_recent": "true", "all_needed_in_prompt": "true", "vote_scored": "true", "reasonable_vote": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "600", "reply_seconds": "1.2", "retrieved_after_trim": "1", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
+        {"memory_mode": "hybrid", "situation_id": "S11", "action": "recall", "older_than_recent": "true", "all_needed_in_prompt": "false", "correct": "false", "vote_scored": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "600", "reply_seconds": "1.2", "retrieved_after_trim": "1", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
+        {"memory_mode": "hybrid", "situation_id": "S17", "action": "recall", "older_than_recent": "true", "all_needed_in_prompt": "true", "correct": "true", "vote_scored": "false", "illegal_or_unreadable": "false", "is_retry": "false", "prompt_leak": "none", "prompt_eval_count": "600", "reply_seconds": "1.2", "retrieved_after_trim": "1", "retrieved_trimmed": "0", "dropped_chat_count": "0"},
+    ]
+    split_sum = summarize_replay_turns(split_rows, older_chat_vote_ids={"S17"})
+    hm = split_sum["by_mode"]["hybrid"]
+    assert hm["recall_when_hit"]["ok_calls"] == 1 and hm["recall_when_hit"]["calls"] == 1
+    assert hm["vote_when_hit"]["ok_calls"] == 1 and hm["vote_when_hit"]["calls"] == 2
+    assert hm["detective_check_votes"]["ok_calls"] == 1 and hm["detective_check_votes"]["situations"] == 1
+    assert hm["older_chat_votes"]["ok_calls"] == 0 and hm["older_chat_votes"]["situations"] == 1
 
     # Verify needed_events_in_prompt distinguishes present vs missing speech events.
     s11 = next(s for s in load_situations() if s.id == "S11")
